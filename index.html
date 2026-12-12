@@ -2,9 +2,280 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <title>Mon jeu de casse brique</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Casse-brique</title>
+  <style>
+    /* ---------- Apparence de la page ---------- */
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #14213d;
+      color: #f1f5f9;
+      font-family: Verdana, Geneva, sans-serif;
+    }
+    #infos {
+      display: flex;
+      justify-content: space-between;
+      width: min(480px, 94vw);
+      font-size: 18px;
+    }
+    canvas {
+      background: #0b132b;
+      border: 3px solid #fca311;
+      border-radius: 6px;
+      width: min(480px, 94vw);   /* s'adapte à l'écran */
+      height: auto;
+      touch-action: none;        /* évite que la page défile quand on joue au doigt */
+    }
+    p { margin: 0; font-size: 14px; opacity: 0.8; text-align: center; }
+  </style>
 </head>
 <body>
-  <h1>Ça marche !</h1>
+  <div id="infos">
+    <span>Score : <strong id="score">0</strong></span>
+    <span>Vies : <strong id="vies">3</strong></span>
+  </div>
+
+  <!-- Le "canvas" est la zone de dessin du jeu -->
+  <canvas id="jeu" width="480" height="560"></canvas>
+
+  <p>Souris, flèches ← → ou doigt pour bouger la raquette. Espace ou clic pour lancer la balle.</p>
+
+  <script>
+    // ---------- 1. Préparation ----------
+    const canvas = document.getElementById("jeu");
+    const ctx = canvas.getContext("2d");   // "ctx" est notre pinceau
+    const L = canvas.width;                // largeur
+    const H = canvas.height;               // hauteur
+
+    // ---------- 2. Réglages du jeu (modifie-les pour t'amuser !) ----------
+    const VIES_DEPART = 3;
+    const VITESSE_BALLE = 5;
+    const VITESSE_RAQUETTE = 8;
+    const LARGEUR_RAQUETTE = 90;
+    const COLONNES = 8;
+    const LIGNES = 5;
+    const COULEURS_LIGNES = ["#e63946", "#f77f00", "#fca311", "#2a9d8f", "#4cc9f0"];
+
+    // ---------- 3. L'état du jeu ----------
+    let score, vies, briques, enAttente, etat;
+    // etat peut valoir : "jeu", "perdu" ou "gagne"
+
+    const raquette = { x: 0, y: H - 30, l: LARGEUR_RAQUETTE, h: 12 };
+    const balle = { x: 0, y: 0, rayon: 8, dx: 0, dy: 0 };
+    const touches = { gauche: false, droite: false };
+
+    // Crée la grille de briques
+    function creerBriques() {
+      const marge = 8, haut = 50;
+      const largeurBrique = (L - marge * (COLONNES + 1)) / COLONNES;
+      const hauteurBrique = 20;
+      const liste = [];
+      for (let ligne = 0; ligne < LIGNES; ligne++) {
+        for (let col = 0; col < COLONNES; col++) {
+          liste.push({
+            x: marge + col * (largeurBrique + marge),
+            y: haut + ligne * (hauteurBrique + marge),
+            l: largeurBrique,
+            h: hauteurBrique,
+            couleur: COULEURS_LIGNES[ligne],
+            points: (LIGNES - ligne) * 10,   // les briques du haut valent plus
+            vivante: true
+          });
+        }
+      }
+      return liste;
+    }
+
+    // Remet la balle sur la raquette, en attente du lancement
+    function placerBalle() {
+      enAttente = true;
+      balle.dx = 0;
+      balle.dy = 0;
+    }
+
+    // Démarre ou redémarre une partie
+    function nouvellePartie() {
+      score = 0;
+      vies = VIES_DEPART;
+      briques = creerBriques();
+      raquette.x = (L - raquette.l) / 2;
+      etat = "jeu";
+      placerBalle();
+      afficherInfos();
+    }
+
+    function afficherInfos() {
+      document.getElementById("score").textContent = score;
+      document.getElementById("vies").textContent = vies;
+    }
+
+    // Lance la balle avec un angle aléatoire vers le haut
+    function lancerBalle() {
+      if (!enAttente) return;
+      enAttente = false;
+      const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.0;
+      balle.dx = Math.cos(angle) * VITESSE_BALLE;
+      balle.dy = Math.sin(angle) * VITESSE_BALLE;
+    }
+
+    // ---------- 4. Commandes ----------
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") touches.gauche = true;
+      if (e.key === "ArrowRight") touches.droite = true;
+      if (e.key === " ") {
+        e.preventDefault();
+        action();
+      }
+    });
+    document.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft") touches.gauche = false;
+      if (e.key === "ArrowRight") touches.droite = false;
+    });
+
+    // Place la raquette sous la souris ou le doigt
+    function deplacerVers(clientX) {
+      const zone = canvas.getBoundingClientRect();
+      const x = (clientX - zone.left) * (L / zone.width);
+      raquette.x = x - raquette.l / 2;
+    }
+    canvas.addEventListener("mousemove", (e) => deplacerVers(e.clientX));
+    canvas.addEventListener("touchmove", (e) => deplacerVers(e.touches[0].clientX));
+    canvas.addEventListener("touchstart", (e) => { deplacerVers(e.touches[0].clientX); action(); });
+    canvas.addEventListener("click", action);
+
+    // Espace / clic : lance la balle, ou relance la partie si elle est finie
+    function action() {
+      if (etat === "jeu") lancerBalle();
+      else nouvellePartie();
+    }
+
+    // ---------- 5. Mise à jour (calculs à chaque image) ----------
+    function mettreAJour() {
+      if (etat !== "jeu") return;
+
+      // Raquette au clavier
+      if (touches.gauche) raquette.x -= VITESSE_RAQUETTE;
+      if (touches.droite) raquette.x += VITESSE_RAQUETTE;
+      // Elle ne sort pas de l'écran
+      raquette.x = Math.max(0, Math.min(L - raquette.l, raquette.x));
+
+      // Balle collée à la raquette avant le lancement
+      if (enAttente) {
+        balle.x = raquette.x + raquette.l / 2;
+        balle.y = raquette.y - balle.rayon - 1;
+        return;
+      }
+
+      balle.x += balle.dx;
+      balle.y += balle.dy;
+
+      // Rebonds sur les murs gauche, droit et le plafond
+      if (balle.x < balle.rayon) { balle.x = balle.rayon; balle.dx *= -1; }
+      if (balle.x > L - balle.rayon) { balle.x = L - balle.rayon; balle.dx *= -1; }
+      if (balle.y < balle.rayon) { balle.y = balle.rayon; balle.dy *= -1; }
+
+      // Rebond sur la raquette : l'angle dépend de l'endroit touché
+      if (
+        balle.dy > 0 &&
+        balle.y + balle.rayon >= raquette.y &&
+        balle.y + balle.rayon <= raquette.y + raquette.h + 6 &&
+        balle.x >= raquette.x &&
+        balle.x <= raquette.x + raquette.l
+      ) {
+        const position = (balle.x - (raquette.x + raquette.l / 2)) / (raquette.l / 2); // de -1 à 1
+        const angle = position * (Math.PI / 3);   // jusqu'à 60 degrés
+        balle.dx = Math.sin(angle) * VITESSE_BALLE;
+        balle.dy = -Math.cos(angle) * VITESSE_BALLE;
+      }
+
+      // Collision avec les briques
+      for (const b of briques) {
+        if (!b.vivante) continue;
+        if (
+          balle.x + balle.rayon > b.x &&
+          balle.x - balle.rayon < b.x + b.l &&
+          balle.y + balle.rayon > b.y &&
+          balle.y - balle.rayon < b.y + b.h
+        ) {
+          b.vivante = false;
+          score += b.points;
+          // On regarde si on a touché par le côté ou par dessus/dessous
+          const recouvrementX = Math.min(balle.x + balle.rayon - b.x, b.x + b.l - (balle.x - balle.rayon));
+          const recouvrementY = Math.min(balle.y + balle.rayon - b.y, b.y + b.h - (balle.y - balle.rayon));
+          if (recouvrementX < recouvrementY) balle.dx *= -1;
+          else balle.dy *= -1;
+          afficherInfos();
+          break;   // une seule brique à la fois
+        }
+      }
+
+      // Victoire : plus aucune brique
+      if (briques.every((b) => !b.vivante)) etat = "gagne";
+
+      // Balle tombée en bas : on perd une vie
+      if (balle.y - balle.rayon > H) {
+        vies--;
+        afficherInfos();
+        if (vies <= 0) etat = "perdu";
+        else placerBalle();
+      }
+    }
+
+    // ---------- 6. Dessin ----------
+    function dessiner() {
+      ctx.clearRect(0, 0, L, H);
+
+      // Briques
+      for (const b of briques) {
+        if (!b.vivante) continue;
+        ctx.fillStyle = b.couleur;
+        ctx.fillRect(b.x, b.y, b.l, b.h);
+      }
+
+      // Raquette
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillRect(raquette.x, raquette.y, raquette.l, raquette.h);
+
+      // Balle
+      ctx.beginPath();
+      ctx.arc(balle.x, balle.y, balle.rayon, 0, Math.PI * 2);
+      ctx.fillStyle = "#fca311";
+      ctx.fill();
+
+      // Messages
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f1f5f9";
+      if (etat === "jeu" && enAttente) {
+        ctx.font = "16px Verdana";
+        ctx.fillText("Espace ou clic pour lancer", L / 2, H / 2 + 60);
+      }
+      if (etat === "perdu" || etat === "gagne") {
+        ctx.fillStyle = "rgba(11, 19, 43, 0.8)";
+        ctx.fillRect(0, 0, L, H);
+        ctx.fillStyle = "#f1f5f9";
+        ctx.font = "bold 32px Verdana";
+        ctx.fillText(etat === "gagne" ? "Bravo, tu as gagné !" : "Perdu !", L / 2, H / 2 - 10);
+        ctx.font = "18px Verdana";
+        ctx.fillText("Score : " + score, L / 2, H / 2 + 24);
+        ctx.fillText("Espace ou clic pour rejouer", L / 2, H / 2 + 54);
+      }
+    }
+
+    // ---------- 7. Boucle du jeu : tourne environ 60 fois par seconde ----------
+    function boucle() {
+      mettreAJour();
+      dessiner();
+      requestAnimationFrame(boucle);
+    }
+
+    nouvellePartie();
+    boucle();
+  </script>
 </body>
 </html>
